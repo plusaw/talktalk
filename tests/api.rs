@@ -757,6 +757,21 @@ async fn web_pages_meta_headers_and_csrf() {
         .to_str()
         .unwrap()
         .starts_with("text/css"));
+    assert!(html.contains("/assets/styles.css?v="));
+    let (status, headers, _) = call(
+        app,
+        Method::GET,
+        "/assets/styles.css?v=abc123",
+        None,
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers.get("cache-control").unwrap(),
+        "public, max-age=31536000, immutable"
+    );
     let (status, _, _) = call(app, Method::GET, "/assets/nope.js", None, None, &[]).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 

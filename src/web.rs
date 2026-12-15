@@ -1,10 +1,13 @@
+use std::sync::OnceLock;
+
 use axum::{
     body::Body,
-    extract::{OriginalUri, Path, State},
+    extract::{OriginalUri, Path, RawQuery, State},
     http::{header, HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
 };
 use rust_embed::RustEmbed;
+use sha2::{Digest, Sha256};
 
 use crate::{db::find_profile, error::ApiError, AppState};
 
@@ -50,6 +53,21 @@ fn content_type_for(path: &str) -> &'static str {
     }
 }
 
+/// Short content hash of the hashed-URL assets. Changing any of them changes
+/// the `?v=` query, which busts browser and CDN caches on the next deploy.
+fn asset_version() -> &'static str {
+    static VERSION: OnceLock<String> = OnceLock::new();
+    VERSION.get_or_init(|| {
+        let mut hasher = Sha256::new();
+        for name in ["assets/app.js", "assets/styles.css", "assets/glass.js"] {
+            if let Some(file) = Assets::get(name) {
+                hasher.update(file.data.as_ref());
+            }
+        }
+        hex::encode(hasher.finalize())[..10].to_string()
+    })
+}
+
 fn cache_for(path: &str) -> &'static str {
     let lower = path.to_ascii_lowercase();
     if lower.ends_with(".woff2") || lower.ends_with(".woff") {
@@ -70,6 +88,15 @@ fn asset_response(path: &str, bytes: &[u8]) -> Response {
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
+fn immutable_asset_response(path: &str, bytes: &[u8]) -> Response {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type_for(path))
+        .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable")
+        .body(Body::from(bytes.to_vec()))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
 fn not_found_plain() -> Response {
     Response::builder()
         .status(StatusCode::NOT_FOUND)
@@ -78,7 +105,7 @@ fn not_found_plain() -> Response {
         .unwrap_or_else(|_| StatusCode::NOT_FOUND.into_response())
 }
 
-pub async fn asset(Path(path): Path<String>) -> Response {
+pub async fn asset(Path(path): Path<String>, RawQuery(query): RawQuery) -> Response {
     if path.is_empty()
         || path.contains("..")
         || path.starts_with('/')
@@ -88,7 +115,17 @@ pub async fn asset(Path(path): Path<String>) -> Response {
         return not_found_plain();
     }
     match Assets::get(&format!("assets/{path}")) {
-        Some(file) => asset_response(&path, file.data.as_ref()),
+        Some(file) => {
+            let versioned = query
+                .as_deref()
+                .map(|q| q.split('&').any(|part| part.starts_with("v=")))
+                .unwrap_or(false);
+            if versioned {
+                immutable_asset_response(&path, file.data.as_ref())
+            } else {
+                asset_response(&path, file.data.as_ref())
+            }
+        }
         None => not_found_plain(),
     }
 }
@@ -296,7 +333,8 @@ pub async fn spa_fallback(
         .replace("{{TITLE}}", &escape_html(&meta.title))
         .replace("{{DESCRIPTION}}", &escape_html(&meta.description))
         .replace("{{CANONICAL}}", &escape_html(&canonical))
-        .replace("{{OG_IMAGE}}", &escape_html(&og_image));
+        .replace("{{OG_IMAGE}}", &escape_html(&og_image))
+        .replace("{{ASSET_V}}", asset_version());
 
     Response::builder()
         .status(meta.status)
