@@ -9,7 +9,7 @@ use axum::{
 use rust_embed::RustEmbed;
 use sha2::{Digest, Sha256};
 
-use crate::{db::find_profile, error::ApiError, AppState};
+use crate::{error::ApiError, AppState};
 
 #[derive(RustEmbed)]
 #[folder = "static/"]
@@ -144,7 +144,7 @@ pub async fn og_png() -> Response {
 
 pub async fn robots(State(state): State<AppState>) -> Response {
     let body = format!(
-        "User-agent: *\nAllow: /\nDisallow: /inbox\nDisallow: /api/\nSitemap: {}/sitemap.xml\n",
+        "User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: {}/sitemap.xml\n",
         state.config.public_url
     );
     Response::builder()
@@ -156,41 +156,12 @@ pub async fn robots(State(state): State<AppState>) -> Response {
 }
 
 pub async fn sitemap(State(state): State<AppState>) -> Response {
-    let handles = match state
-        .db
-        .run(|conn| {
-            let mut stmt =
-                conn.prepare("SELECT handle FROM users ORDER BY created_at ASC LIMIT 5000")?;
-            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-            let handles = rows.collect::<Result<Vec<_>, _>>()?;
-            Ok(handles)
-        })
-        .await
-    {
-        Ok(handles) => handles,
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    };
-
     let base = &state.config.public_url;
-    let mut xml = String::from(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
+    let xml = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n  <url><loc>{}/</loc></url>\n  <url><loc>{}/privacy</loc></url>\n</urlset>\n",
+        escape_html(base),
+        escape_html(base)
     );
-    for path in ["/", "/wall", "/join", "/privacy"] {
-        xml.push_str(&format!(
-            "  <url><loc>{}{}</loc></url>\n",
-            escape_html(base),
-            path
-        ));
-    }
-    for handle in handles {
-        xml.push_str(&format!(
-            "  <url><loc>{}/u/{}</loc></url>\n",
-            escape_html(base),
-            escape_html(&handle)
-        ));
-    }
-    xml.push_str("</urlset>\n");
-
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
@@ -206,95 +177,24 @@ struct Meta {
     canonical_path: String,
 }
 
-const DEFAULT_TITLE: &str = "TalkTalk — Get grilled. Stay anonymous.";
+const DEFAULT_TITLE: &str = "talktalk — anonymous chat";
 const DEFAULT_DESC: &str =
-    "Anonymous questions. Public answers. Zero clout. Claim your page and let people ask you anything — no names, no accounts, no trace.";
+    "No account. No name. Just people. Talk to strangers from around the world, anonymously, and see who's here right now.";
 
-async fn build_meta(state: &AppState, path: &str) -> Meta {
-    if let Some(rest) = path.strip_prefix("/u/") {
-        let mut segments = rest.split('/');
-        let handle = segments.next().unwrap_or("").trim().to_ascii_lowercase();
-        let has_extra = segments.next().is_some();
-        if !handle.is_empty() && !has_extra {
-            let handle_for_db = handle.clone();
-            if let Ok(Some((_, profile))) = state
-                .db
-                .run(move |conn| find_profile(conn, &handle_for_db))
-                .await
-            {
-                let description = if profile.bio.trim().is_empty() {
-                    format!(
-                        "Ask {} anything anonymously. No account, no name, no trace.",
-                        profile.display_name
-                    )
-                } else {
-                    profile.bio.clone()
-                };
-                return Meta {
-                    status: StatusCode::OK,
-                    title: format!("{} (@{}) — TalkTalk", profile.display_name, profile.handle),
-                    description,
-                    canonical_path: format!("/u/{}", profile.handle),
-                };
-            }
-        }
+async fn build_meta(_state: &AppState, path: &str) -> Meta {
+    if path == "/privacy" {
         return Meta {
-            status: StatusCode::NOT_FOUND,
-            title: "Page not found — TalkTalk".into(),
-            description: DEFAULT_DESC.into(),
-            canonical_path: "/".into(),
+            status: StatusCode::OK,
+            title: "Privacy — talktalk".into(),
+            description: "What talktalk stores (very little) and what it never asks for.".into(),
+            canonical_path: "/privacy".into(),
         };
     }
-
-    let (status, title, description, canonical_path) = match path {
-        "/" => (
-            StatusCode::OK,
-            DEFAULT_TITLE.to_string(),
-            DEFAULT_DESC.to_string(),
-            "/".to_string(),
-        ),
-        "/wall" => (
-            StatusCode::OK,
-            "The Wall — TalkTalk".to_string(),
-            "The latest anonymous questions and public answers from TalkTalk.".to_string(),
-            "/wall".to_string(),
-        ),
-        "/join" => (
-            StatusCode::OK,
-            "Claim your page — TalkTalk".to_string(),
-            "Grab your link and start getting grilled. No email needed.".to_string(),
-            "/join".to_string(),
-        ),
-        "/login" => (
-            StatusCode::OK,
-            "Sign in — TalkTalk".to_string(),
-            "Back to your inbox.".to_string(),
-            "/login".to_string(),
-        ),
-        "/inbox" => (
-            StatusCode::OK,
-            "Your inbox — TalkTalk".to_string(),
-            "Read anonymous questions and answer on your terms.".to_string(),
-            "/inbox".to_string(),
-        ),
-        "/privacy" => (
-            StatusCode::OK,
-            "Privacy — TalkTalk".to_string(),
-            "What TalkTalk stores (very little) and what it never asks for.".to_string(),
-            "/privacy".to_string(),
-        ),
-        _ => (
-            StatusCode::NOT_FOUND,
-            "Page not found — TalkTalk".to_string(),
-            DEFAULT_DESC.to_string(),
-            "/".to_string(),
-        ),
-    };
     Meta {
-        status,
-        title,
-        description,
-        canonical_path,
+        status: StatusCode::OK,
+        title: DEFAULT_TITLE.to_string(),
+        description: DEFAULT_DESC.to_string(),
+        canonical_path: "/".into(),
     }
 }
 

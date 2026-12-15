@@ -4,6 +4,7 @@ pub mod db;
 pub mod error;
 pub mod handlers;
 pub mod models;
+pub mod presence;
 pub mod rate_limit;
 pub mod web;
 
@@ -14,7 +15,7 @@ use axum::{
     http::{header, HeaderMap, HeaderValue, Method},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{delete, get, patch, post},
+    routing::{get, post},
     Router,
 };
 use tower_http::{
@@ -25,26 +26,29 @@ use tower_http::{
 };
 use tracing::Level;
 
-use crate::{config::Config, db::Db, error::ApiError, rate_limit::RateLimiter};
+use crate::{config::Config, db::Db, error::ApiError, presence::Presence, rate_limit::RateLimiter};
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: Db,
     pub config: Arc<Config>,
     pub limiter: Arc<RateLimiter>,
+    pub presence: Arc<Presence>,
 }
 
 impl AppState {
     pub fn new(config: Config) -> Result<Self, ApiError> {
         let db = Db::open(&config.database_path)?;
-        if config.seed_demo && db.seed_demo_if_empty()? {
-            tracing::info!("seeded demo profile @demo");
+        if db.seed_welcome()? {
+            tracing::info!("seeded welcome messages");
         }
         let limiter = Arc::new(RateLimiter::new(config.rate_limit_disabled));
+        let presence = Arc::new(Presence::new());
         Ok(Self {
             db,
             config: Arc::new(config),
             limiter,
+            presence,
         })
     }
 }
@@ -52,27 +56,12 @@ impl AppState {
 pub fn build_router(state: AppState) -> Router {
     let api = Router::new()
         .route("/health", get(handlers::public::health))
-        .route("/auth/register", post(handlers::auth::register))
-        .route("/auth/login", post(handlers::auth::login))
-        .route("/auth/logout", post(handlers::auth::logout))
-        .route("/auth/me", get(handlers::auth::me))
-        .route("/me", patch(handlers::owner::update_me))
-        .route("/inbox", get(handlers::owner::inbox))
         .route(
-            "/questions/{id}/answer",
-            post(handlers::owner::answer_question),
+            "/chat/messages",
+            get(handlers::chat::list_messages).post(handlers::chat::post_message),
         )
-        .route("/questions/{id}", delete(handlers::owner::delete_question))
-        .route("/profiles/{handle}", get(handlers::public::get_profile))
-        .route(
-            "/profiles/{handle}/answers",
-            get(handlers::public::get_profile_answers),
-        )
-        .route(
-            "/profiles/{handle}/questions",
-            post(handlers::public::ask_question),
-        )
-        .route("/wall", get(handlers::public::wall))
+        .route("/presence", get(handlers::chat::presence))
+        .route("/presence/ping", post(handlers::chat::ping))
         .with_state(state.clone())
         .layer(middleware::from_fn_with_state(state.clone(), csrf_guard))
         .layer(RequestBodyLimitLayer::new(16 * 1024));

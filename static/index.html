@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#f4f1ea">
   <meta name="color-scheme" content="light">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="TalkTalk">
+  <meta property="og:site_name" content="talktalk">
   <meta property="og:title" content="{{TITLE}}">
   <meta property="og:description" content="{{DESCRIPTION}}">
   <meta property="og:url" content="{{CANONICAL}}">
@@ -27,7 +27,7 @@
   <script src="/assets/app.js?v={{ASSET_V}}" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main">Skip to chat</a>
 
   <div class="ambient" aria-hidden="true">
     <span class="blob blob-a"></span>
@@ -46,64 +46,32 @@
   </div>
 
   <header class="site-header" id="site-header">
-    <a class="brand" href="/" data-link aria-label="TalkTalk — home">
+    <a class="brand" href="/" data-link aria-label="talktalk — home">
       <span class="brand-mark" aria-hidden="true">t</span>
       <span class="brand-word">talktalk</span>
     </a>
 
-    <nav class="nav-pill glass" aria-label="Primary">
-      <a href="/" data-link data-nav="home">Home</a>
-      <a href="/wall" data-link data-nav="wall">The wall</a>
-      <a href="/u/demo" data-link data-nav="demo">Demo</a>
-    </nav>
+    <div class="presence-pill glass" id="presence-pill" aria-live="polite">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span id="presence-count">…</span>
+      <span class="presence-text">here now</span>
+    </div>
 
     <div class="header-actions">
       <button class="glass-switch glass" id="glass-toggle" type="button" role="switch" aria-checked="true" aria-label="Liquid glass effects">
         <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
         <span class="switch-label" aria-hidden="true">Glass</span>
       </button>
-      <a class="btn btn-ink btn-sm header-cta" id="header-cta" href="/join" data-link>
-        <span class="cta-long">Claim your page</span>
-        <span class="cta-short">Claim page</span>
-      </a>
+      <a class="btn glass btn-sm privacy-link" href="/privacy" data-link>Privacy</a>
     </div>
   </header>
 
   <main id="main" tabindex="-1">
     <div class="boot" aria-hidden="true">
       <span class="boot-mark">t</span>
-      <span class="boot-text">warming up the grill…</span>
+      <span class="boot-text">opening the room…</span>
     </div>
   </main>
-
-  <footer class="site-footer">
-    <div class="container footer-grid">
-      <div class="footer-brand">
-        <a class="brand" href="/" data-link aria-label="TalkTalk — home">
-          <span class="brand-mark" aria-hidden="true">t</span>
-          <span class="brand-word">talktalk</span>
-        </a>
-        <p>Anonymous questions. Public answers.<br>Zero clout.</p>
-      </div>
-      <div class="footer-col">
-        <span class="mono-label">Explore</span>
-        <a href="/" data-link>Home</a>
-        <a href="/wall" data-link>The wall</a>
-        <a href="/u/demo" data-link>Demo page</a>
-        <a href="/join" data-link>Claim your page</a>
-      </div>
-      <div class="footer-col">
-        <span class="mono-label">Fine print</span>
-        <a href="/privacy" data-link>Privacy</a>
-        <a href="https://github.com/plusaw/talktalk" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/plusaw/talktalk/blob/main/docs/SPEC.md" target="_blank" rel="noopener noreferrer">Spec</a>
-      </div>
-    </div>
-    <div class="container footer-bottom">
-      <span>© <span id="year">2026</span> TalkTalk</span>
-      <span>Rust + SQLite · no trackers · no third-party requests</span>
-    </div>
-  </footer>
 
   <div id="toasts" class="toast-stack" role="status" aria-live="polite"></div>
 </body>
