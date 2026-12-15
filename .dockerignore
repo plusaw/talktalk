@@ -1,0 +1,12 @@
+target
+.git
+.github
+data
+docs
+*.db
+*.db-shm
+*.db-wal
+tests
+README.md
+.env
+.DS_Store
