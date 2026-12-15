@@ -7,7 +7,6 @@
 *.db
 *.db-shm
 *.db-wal
-*.sqlite
 
 # Local tooling
 .env

@@ -30,7 +30,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = Config::from_env();
     let port = config.port;
-    let database_path = config.database_path.clone();
     let public_url = config.public_url.clone();
 
     let state =
@@ -41,7 +40,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(
         port,
         public_url = %public_url,
-        database = %database_path.display(),
         "talktalk listening"
     );
 
@@ -52,8 +50,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     .with_graceful_shutdown(shutdown_signal())
     .await?;
 
-    tracing::info!("shutting down; checkpointing database");
-    state.db.checkpoint().await;
+    drop(state);
     Ok(())
 }
 

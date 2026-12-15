@@ -59,7 +59,7 @@ fn asset_version() -> &'static str {
     static VERSION: OnceLock<String> = OnceLock::new();
     VERSION.get_or_init(|| {
         let mut hasher = Sha256::new();
-        for name in ["assets/app.js", "assets/styles.css", "assets/glass.js"] {
+        for name in ["assets/app.js", "assets/styles.css"] {
             if let Some(file) = Assets::get(name) {
                 hasher.update(file.data.as_ref());
             }
@@ -177,16 +177,16 @@ struct Meta {
     canonical_path: String,
 }
 
-const DEFAULT_TITLE: &str = "talktalk — anonymous chat";
+const DEFAULT_TITLE: &str = "talktalk — random 1-on-1 chat";
 const DEFAULT_DESC: &str =
-    "No account. No name. Just people. Talk to strangers from around the world, anonymously, and see who's here right now.";
+    "One tap, one stranger. Anonymous, text-only chat with someone random from anywhere. No account, no names, nothing stored.";
 
 async fn build_meta(_state: &AppState, path: &str) -> Meta {
     if path == "/privacy" {
         return Meta {
             status: StatusCode::OK,
             title: "Privacy — talktalk".into(),
-            description: "What talktalk stores (very little) and what it never asks for.".into(),
+            description: "Nothing stored, nothing asked. How the anonymous relay works.".into(),
             canonical_path: "/privacy".into(),
         };
     }

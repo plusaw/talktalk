@@ -107,20 +107,6 @@ impl IntoResponse for ApiError {
     }
 }
 
-impl From<rusqlite::Error> for ApiError {
-    fn from(err: rusqlite::Error) -> Self {
-        tracing::error!(error = %err, "sqlite error");
-        Self::internal()
-    }
-}
-
-impl From<r2d2::Error> for ApiError {
-    fn from(err: r2d2::Error) -> Self {
-        tracing::error!(error = %err, "sqlite pool error");
-        Self::internal()
-    }
-}
-
 impl From<tokio::task::JoinError> for ApiError {
     fn from(err: tokio::task::JoinError) -> Self {
         tracing::error!(error = %err, "blocking task failed");

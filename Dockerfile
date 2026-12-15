@@ -21,8 +21,8 @@ RUN touch src/main.rs src/lib.rs && cargo build --release --locked
 # --- Runtime -----------------------------------------------------------------
 FROM debian:bookworm-slim
 
-LABEL org.opencontainers.image.title="TalkTalk" \
-      org.opencontainers.image.description="Anonymous questions, public answers. One Rust binary, one SQLite file." \
+LABEL org.opencontainers.image.title="talktalk" \
+      org.opencontainers.image.description="Anonymous 1-on-1 chat. One Rust binary, nothing stored." \
       org.opencontainers.image.url="https://github.com/plusaw/talktalk" \
       org.opencontainers.image.source="https://github.com/plusaw/talktalk" \
       org.opencontainers.image.licenses="MIT"
@@ -31,21 +31,15 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 app \
-    && useradd --uid 10001 --gid app --home-dir /data --shell /usr/sbin/nologin app \
-    && mkdir -p /data \
-    && chown -R 10001:10001 /data
+    && useradd --uid 10001 --gid app --home-dir /tmp --shell /usr/sbin/nologin app
 
 COPY --from=build /app/target/release/talktalk /usr/local/bin/talktalk
 
 ENV PORT=3000 \
-    DATABASE_PATH=/data/talktalk.db \
     PUBLIC_URL=https://talk.gigsourcehub.app \
-    SEED_DEMO=true \
     TRUST_PROXY=true \
     COOKIE_SECURE=auto \
     RUST_LOG=info,tower_http=warn
-
-VOLUME ["/data"]
 EXPOSE 3000
 
 USER 10001:10001

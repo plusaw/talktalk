@@ -1,12 +1,21 @@
-/* talktalk — anonymous chat. No framework, no build step, no third parties. */
+/* talktalk — random 1-on-1 chat. No framework, no build, no third parties. */
 (function () {
   'use strict';
 
-  var ICON = {
-    send: '<path d="M3 10l14-6-4.5 13-3-5.5L3 10z"/><path d="M9.5 11.5L17 4"/>',
-    arrow: '<path d="M4 10h12M11 5l5 5-5 5"/>',
-    spark: '<path d="M10 2.5c1.6 2.8 4.8 4.5 4.8 8.2a4.8 4.8 0 0 1-9.6 0c0-2.2 1.4-3.7 2.2-6 .9 1.2 1.5 2.2 1.7 3.5.6-1.8.9-3.6.9-5.7z"/>',
-    globe: '<circle cx="10" cy="10" r="7.5"/><path d="M2.7 10h14.6M10 2.5c2 2 3 4.6 3 7.5s-1 5.5-3 7.5c-2-2-3-4.6-3-7.5s1-5.5 3-7.5z"/>'
+  var COUNTRY_NAMES = {
+    AD: 'Andorra', AE: 'United Arab Emirates', AR: 'Argentina', AT: 'Austria',
+    AU: 'Australia', BD: 'Bangladesh', BE: 'Belgium', BG: 'Bulgaria',
+    BR: 'Brazil', CA: 'Canada', CH: 'Switzerland', CL: 'Chile', CN: 'China',
+    CO: 'Colombia', CZ: 'Czechia', DE: 'Germany', DK: 'Denmark', EG: 'Egypt',
+    ES: 'Spain', FI: 'Finland', FR: 'France', GB: 'United Kingdom', GR: 'Greece',
+    HK: 'Hong Kong, China', HU: 'Hungary', ID: 'Indonesia', IE: 'Ireland',
+    IN: 'India', IT: 'Italy', JP: 'Japan', KE: 'Kenya', KR: 'South Korea',
+    LK: 'Sri Lanka', MX: 'Mexico', MY: 'Malaysia', NG: 'Nigeria', NL: 'Netherlands',
+    NO: 'Norway', NP: 'Nepal', NZ: 'New Zealand', PE: 'Peru', PH: 'Philippines',
+    PK: 'Pakistan', PL: 'Poland', PT: 'Portugal', RO: 'Romania', RU: 'Russia',
+    SA: 'Saudi Arabia', SE: 'Sweden', SG: 'Singapore', TH: 'Thailand',
+    TR: 'Turkey', TW: 'Taiwan, China', UA: 'Ukraine', US: 'United States',
+    VN: 'Vietnam', ZA: 'South Africa'
   };
 
   var TIMEZONE_COUNTRY = {
@@ -30,62 +39,22 @@
     'Asia/Dhaka': 'BD', 'Asia/Kathmandu': 'NP', 'Asia/Colombo': 'LK'
   };
 
-  var state = {
-    messages: [],
-    hasMore: false,
-    loading: true,
-    sending: false,
-    countries: [],
-    total: 0,
-    you: 'XX',
-    routeToken: 0,
-    timers: []
-  };
-
-  // ---------------------------------------------------------------------------
-  // Small helpers
-  // ---------------------------------------------------------------------------
-
   function $(id) { return document.getElementById(id); }
 
-  function h(tag, attrs) {
-    var el = document.createElement(tag);
-    if (attrs) {
-      Object.keys(attrs).forEach(function (key) {
-        var value = attrs[key];
-        if (value === null || value === undefined || value === false) return;
-        if (key === 'class') el.className = value;
-        else if (key === 'text') el.textContent = value;
-        else if (key === 'html') el.innerHTML = value; // trusted constants only
-        else if (key === 'dataset') {
-          Object.keys(value).forEach(function (dk) { el.dataset[dk] = value[dk]; });
-        } else if (key.indexOf('on') === 0 && typeof value === 'function') {
-          el.addEventListener(key.slice(2).toLowerCase(), value);
-        } else if (typeof value === 'boolean') {
-          if (value) el.setAttribute(key, '');
-        } else el.setAttribute(key, value);
-      });
-    }
-    for (var i = 2; i < arguments.length; i++) append(el, arguments[i]);
-    return el;
+  function guessCountry() {
+    try {
+      var zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      return TIMEZONE_COUNTRY[zone] || 'XX';
+    } catch (err) { return 'XX'; }
   }
 
-  function append(parent, child) {
-    if (child === null || child === undefined || child === false) return;
-    if (Array.isArray(child)) { child.forEach(function (item) { append(parent, item); }); return; }
-    if (child instanceof Node) parent.appendChild(child);
-    else parent.appendChild(document.createTextNode(String(child)));
+  function flag(code) {
+    if (!code || code.length !== 2 || !/^[A-Z]{2}$/.test(code)) return '';
+    return String.fromCodePoint(code.charCodeAt(0) + 127397, code.charCodeAt(1) + 127397);
   }
 
-  function iconHTML(name, size) {
-    var px = size || 16;
-    return '<span class="icon" aria-hidden="true" style="width:' + px + 'px;height:' + px + 'px"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + (ICON[name] || '') + '</svg></span>';
-  }
-
-  function icon(name, size) {
-    var template = document.createElement('template');
-    template.innerHTML = iconHTML(name, size);
-    return template.content.firstChild;
+  function countryName(code) {
+    return COUNTRY_NAMES[code] || (code && code !== 'XX' ? code : 'somewhere');
   }
 
   async function api(path, options) {
@@ -101,7 +70,6 @@
     if (!response.ok) {
       var error = new Error((data && data.error && data.error.message) || 'Something went wrong.');
       error.status = response.status;
-      error.code = data && data.error && data.error.code;
       throw error;
     }
     return data;
@@ -109,361 +77,286 @@
 
   function toast(message) {
     var stack = $('toasts');
-    if (!stack) return;
-    var node = h('div', { class: 'toast' }, message);
+    if (!stack || !message) return;
+    var node = document.createElement('div');
+    node.className = 'toast';
+    node.textContent = message;
     stack.appendChild(node);
     window.setTimeout(function () {
       node.classList.add('is-leaving');
-      window.setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 260);
-    }, 3200);
+      window.setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 220);
+    }, 3000);
   }
 
-  function flag(code) {
-    if (!code || code.length !== 2 || !/^[A-Za-z]{2}$/.test(code)) return '🌐';
-    return String.fromCodePoint.apply(null, code.toUpperCase().split('').map(function (c) {
-      return 127397 + c.charCodeAt(0);
-    }));
+  var state = {
+    me: guessCountry(),
+    roomId: null,
+    status: 'searching',
+    partner: null,
+    messages: [],
+    lastId: 0,
+    rendered: 0,
+    waiting: 0,
+    legal: location.pathname.replace(/\/$/, '') === '/privacy'
+  };
+
+  // -------------------------------------------------------------------------
+  // Rendering
+  // -------------------------------------------------------------------------
+
+  function waitingMarkup() {
+    var wrap = document.createElement('div');
+    wrap.className = 'waiting-state';
+    var ring = document.createElement('div');
+    ring.className = 'waiting-ring';
+    var strong = document.createElement('strong');
+    strong.textContent = 'Finding someone…';
+    var span = document.createElement('span');
+    span.textContent = 'You will be paired with a random stranger automatically. No button to press.';
+    wrap.appendChild(ring); wrap.appendChild(strong); wrap.appendChild(span);
+    return wrap;
   }
 
-  function countryName(code) {
-    if (!code || code === 'XX') return 'Somewhere on Earth';
-    try {
-      if (window.Intl && Intl.DisplayNames) {
-        return new Intl.DisplayNames([navigator.language || 'en'], { type: 'region' }).of(code) || code;
+  function messageNode(message) {
+    var node = document.createElement('div');
+    node.className = 'msg' + (message.mine ? ' mine' : '');
+    var meta = document.createElement('div');
+    meta.className = 'msg-meta';
+    if (!message.mine) {
+      var emoji = flag(message.country);
+      if (emoji) {
+        var flagNode = document.createElement('span');
+        flagNode.className = 'msg-flag';
+        flagNode.textContent = emoji;
+        meta.appendChild(flagNode);
       }
-    } catch (err) { /* older browser */ }
-    return code;
-  }
-
-  function guessCountry() {
-    try {
-      var zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-      if (TIMEZONE_COUNTRY[zone]) return TIMEZONE_COUNTRY[zone];
-    } catch (err) { /* older browser */ }
-    var languages = navigator.languages || [navigator.language || ''];
-    for (var i = 0; i < languages.length; i++) {
-      var match = String(languages[i]).match(/[A-Za-z]{2}-([A-Za-z]{2})/);
-      if (match) return match[1].toUpperCase();
+      var who = document.createElement('span');
+      who.textContent = countryName(message.country);
+      meta.appendChild(who);
+    } else {
+      var you = document.createElement('span');
+      you.textContent = 'You';
+      meta.appendChild(you);
     }
-    return 'XX';
+    var time = document.createElement('time');
+    try {
+      time.textContent = new Date(message.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch (err) { time.textContent = ''; }
+    meta.appendChild(time);
+    var body = document.createElement('p');
+    body.className = 'msg-body';
+    body.textContent = message.body;
+    node.appendChild(meta); node.appendChild(body);
+    return node;
   }
 
-  var myCountry = guessCountry();
+  function render() {
+    var thread = $('thread');
+    if (!thread || state.legal) return;
 
-  function timeAgo(ms) {
-    var seconds = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-    if (seconds < 45) return 'just now';
-    if (seconds < 3600) return Math.floor(seconds / 60) + 'm ago';
-    if (seconds < 86400) return Math.floor(seconds / 3600) + 'h ago';
-    return Math.floor(seconds / 86400) + 'd ago';
+    var matched = state.status === 'matched';
+    var partner = state.partner || {};
+    var emoji = flag(partner.country);
+    var name = countryName(partner.country);
+
+    $('peer-title').textContent = matched
+      ? (emoji ? emoji + ' ' : '') + 'Stranger from ' + name
+      : 'Finding someone…';
+    $('peer-sub').textContent = matched
+      ? 'Connected · messages are never saved'
+      : 'You will be matched automatically';
+    $('peer-avatar').textContent = matched ? (emoji || '·') : '·';
+    var status = $('peer-status');
+    status.textContent = matched ? 'connected' : 'searching';
+    status.classList.toggle('live', matched);
+    $('queue').textContent = matched ? '1 on 1' : (state.waiting ? state.waiting + ' waiting' : 'searching');
+
+    var input = $('composer-input');
+    var send = $('send-btn');
+    input.disabled = !matched;
+    send.disabled = !matched;
+    input.placeholder = matched ? 'Message ' + name + '…' : 'Waiting for a stranger…';
+
+    var nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120;
+    if (state.messages.length === 0 && !matched) {
+      if (!thread.querySelector('.waiting-state')) {
+        thread.replaceChildren(waitingMarkup());
+        state.rendered = 0;
+      }
+      return;
+    }
+    var placeholder = thread.querySelector('.waiting-state');
+    if (placeholder) placeholder.remove();
+    while (state.rendered < state.messages.length) {
+      thread.appendChild(messageNode(state.messages[state.rendered]));
+      state.rendered += 1;
+    }
+    if (nearBottom || matched) thread.scrollTop = thread.scrollHeight;
   }
 
-  // ---------------------------------------------------------------------------
-  // Chat view
-  // ---------------------------------------------------------------------------
+  function applyState(data) {
+    var changed = data.roomId !== state.roomId;
+    if (changed) {
+      state.roomId = data.roomId;
+      state.messages = [];
+      state.lastId = 0;
+      state.rendered = 0;
+      var thread = $('thread');
+      if (thread) thread.replaceChildren();
+    }
+    state.status = data.status;
+    state.partner = data.partner || null;
+    state.waiting = data.waiting || 0;
+    (data.messages || []).forEach(function (message) {
+      if (message.id <= state.lastId) return;
+      state.messages.push(message);
+      state.lastId = message.id;
+    });
+    if (data.notice === 'stranger_left') {
+      toast('Your stranger left. Finding someone new…');
+    } else if (data.notice === 'left') {
+      toast('Looking for a new stranger…');
+    } else if (data.notice === 'new_match') {
+      toast('Connected. Say hi.');
+    }
+    render();
+  }
 
-  function renderChat(token) {
-    document.title = 'talktalk — anonymous chat';
+  // -------------------------------------------------------------------------
+  // Network
+  // -------------------------------------------------------------------------
+
+  var polling = false;
+
+  function schedule(delay) {
+    window.setTimeout(poll, delay || 1200);
+  }
+
+  async function poll() {
+    if (state.legal) return;
+    if (document.hidden) { schedule(2000); return; }
+    if (polling) { schedule(500); return; }
+    polling = true;
+    try {
+      var after = state.roomId ? state.lastId : 0;
+      var data = await api('/api/room?after=' + after);
+      applyState(data);
+      schedule(1200);
+    } catch (err) {
+      schedule(2500);
+    } finally {
+      polling = false;
+    }
+  }
+
+  function leaveRoom() {
+    try {
+      navigator.sendBeacon('/api/room/leave', new Blob([], { type: 'text/plain' }));
+    } catch (err) { /* best effort */ }
+  }
+
+  function autoGrow() {
+    var input = $('composer-input');
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+  }
+
+  async function submitMessage(event) {
+    event.preventDefault();
+    var input = $('composer-input');
+    var body = input.value.trim();
+    if (!body) return;
+    if (state.status !== 'matched') { toast('Wait until you are connected.'); return; }
+    input.value = '';
+    autoGrow();
+    try {
+      var data = await api('/api/room/message', {
+        method: 'POST',
+        body: { body: body, after: state.lastId, country: state.me }
+      });
+      applyState(data);
+    } catch (err) {
+      input.value = body;
+      toast(err.message);
+    }
+  }
+
+  async function findAnother() {
+    var button = $('new-btn');
+    button.disabled = true;
+    try {
+      var data = await api('/api/room/next', { method: 'POST', body: { country: state.me } });
+      applyState(data);
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function renderLegal() {
     var main = $('main');
-    main.innerHTML = '';
-
-    var messages = h('div', { class: 'messages', id: 'messages', role: 'log', 'aria-live': 'polite', 'aria-label': 'Chat messages' });
-    var olderWrap = h('div', { class: 'older-wrap', id: 'older-wrap', hidden: true },
-      h('button', { class: 'btn btn-ghost btn-sm', type: 'button', id: 'older-btn', onclick: loadOlder }, 'Load earlier messages')
-    );
-    var list = h('div', { class: 'messages-inner' }, olderWrap, messages);
-
-    var here = h('aside', { class: 'who-here glass', id: 'who-here', 'aria-label': 'People here now' },
-      h('div', { class: 'who-head' }, h('span', { class: 'mono-label', text: 'who’s here' })),
-      h('div', { class: 'you-row' },
-        h('span', { class: 'you-flag', id: 'you-flag', text: flag(myCountry) }),
-        h('span', { class: 'you-text' }, h('b', { text: 'You' }), h('span', { text: ' · ' + countryName(myCountry) }))
-      ),
-      h('div', { class: 'country-list', id: 'country-list' }, h('p', { class: 'muted', text: 'Checking the room…' }))
-    );
-
-    var textarea = h('textarea', {
-      id: 'composer-input', class: 'composer-input', rows: '1', maxlength: '500',
-      placeholder: 'Say something…', 'aria-label': 'Your message'
+    if (!main) return;
+    var wrap = document.createElement('article');
+    wrap.className = 'legal';
+    var title = document.createElement('h1');
+    title.textContent = 'Privacy, briefly.';
+    wrap.appendChild(title);
+    [
+      ['Nothing is stored', 'Messages are relayed in memory between two connected browsers and dropped when the room ends. They are never written to a database or a log.'],
+      ['No account, no name', 'There is no sign-up, username, or password. A random, anonymous cookie only keeps track of which messages are yours for the current visit.'],
+      ['Country, roughly', 'Your coarse country code may come from Cloudflare or your browser locale. It is shown to the person you are chatting with and is never saved.'],
+      ['Be decent', 'Talk to a real person. No abuse, no spam, no exploring.']
+    ].forEach(function (pair) {
+      var h = document.createElement('h2'); h.textContent = pair[0];
+      var p = document.createElement('p'); p.textContent = pair[1];
+      wrap.appendChild(h); wrap.appendChild(p);
     });
-    var counter = h('span', { class: 'char-count', id: 'composer-count', text: '0 / 500' });
-    var send = h('button', { class: 'btn btn-ink send-btn', type: 'submit', id: 'composer-send' }, 'Send', icon('send', 16));
-    var form = h('form', { class: 'composer', id: 'composer', novalidate: true },
-      h('div', { class: 'composer-box glass' },
-        textarea,
-        h('div', { class: 'composer-foot' },
-          h('span', { class: 'composer-hint' }, 'No name. No account. Just people.'),
-          counter,
-          send
-        )
-      )
-    );
+    var back = document.createElement('p');
+    var link = document.createElement('a');
+    link.href = '/'; link.textContent = '← Back to chat';
+    back.appendChild(link); wrap.appendChild(back);
+    main.replaceChildren(wrap);
+    var header = document.querySelector('.topbar');
+    if (header) header.querySelectorAll('.ghost-btn, .queue').forEach(function (node) { node.remove(); });
+    var foot = document.querySelector('.foot');
+    if (foot) foot.remove();
+  }
 
-    main.appendChild(h('div', { class: 'container chat-page' },
-      h('section', { class: 'chat-shell glass', id: 'chat-shell' },
-        h('div', { class: 'chat-head' },
-          h('div', { class: 'chat-title-wrap' },
-            h('span', { class: 'mono-label', text: 'the room · everyone is anonymous' }),
-            h('h1', { class: 'chat-title' }, 'talk', h('em', { text: 'talk' }), h('span', { class: 'title-dot' }))
-          ),
-          h('p', { class: 'chat-sub', text: 'No account. No name. Just people — and where they’re talking from.' })
-        ),
-        h('div', { class: 'chat-body' }, list, here),
-        form
-      ),
-      h('p', { class: 'chat-footnote' }, 'Be kind. Someone on the other side is real too. · ', h('a', { href: '/privacy', 'data-link': '' }, 'Privacy'))
-    ));
+  // -------------------------------------------------------------------------
+  // Boot — straight into the room.
+  // -------------------------------------------------------------------------
 
-    textarea.addEventListener('input', function () {
-      counter.textContent = textarea.value.length + ' / 500';
-      textarea.style.height = 'auto';
-      textarea.style.height = Math.min(textarea.scrollHeight, 140) + 'px';
-    });
-    textarea.addEventListener('keydown', function (event) {
+  document.addEventListener('DOMContentLoaded', function () {
+    if (state.legal) {
+      renderLegal();
+      return;
+    }
+    var form = $('composer-form');
+    var input = $('composer-input');
+    form.addEventListener('submit', submitMessage);
+    input.addEventListener('input', autoGrow);
+    input.addEventListener('keydown', function (event) {
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
-        form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true }));
+        form.requestSubmit();
       }
     });
-    form.addEventListener('submit', function (event) { event.preventDefault(); sendMessage(token); });
-
-    var listEl = $('messages');
-    listEl.addEventListener('scroll', function () { /* presence of scroll is tracked on send */ });
-
-    state.loading = true;
-    loadMessages(token, true);
-    ping(token);
-    updatePresence();
-  }
-
-  function renderMessages(token) {
-    var mount = $('messages');
-    if (!mount) return;
-    var list = mount;
-    var nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 160;
-    list.innerHTML = '';
-    state.messages.forEach(function (item) {
-      if (item.system) {
-        list.appendChild(h('div', { class: 'system-note' },
-          h('span', { class: 'system-mark', html: iconHTML('spark', 13) }), item.body));
-        return;
-      }
-      var bubble = h('article', { class: 'chat-message' + (item.mine ? ' mine' : '') },
-        h('div', { class: 'message-meta' },
-          h('span', { class: 'message-flag', text: flag(item.country), title: countryName(item.country) }),
-          h('span', { class: 'message-who', text: item.mine ? 'you' : 'anonymous' }),
-          h('span', { class: 'message-country', text: countryName(item.country) }),
-          h('time', { datetime: new Date(item.createdAt).toISOString(), text: timeAgo(item.createdAt) })
-        ),
-        h('p', { class: 'message-body', text: item.body })
-      );
-      list.appendChild(bubble);
-    });
-    var older = $('older-wrap');
-    if (older) older.hidden = !state.hasMore;
-    if (nearBottom || list.dataset.fresh === '1') {
-      list.scrollTop = list.scrollHeight;
-      list.dataset.fresh = '0';
-    }
-  }
-
-  async function loadMessages(token, reset) {
-    if (state.loading && !reset) return;
-    state.loading = true;
-    var list = $('messages');
-    if (reset && list) {
-      state.messages = [];
-      state.hasMore = false;
-      list.dataset.fresh = '1';
-      list.innerHTML = '<div class="boot" style="min-height:24vh"><span class="boot-mark">t</span><span class="boot-text">reading the room…</span></div>';
-    }
-    try {
-      var data = await api('/api/chat/messages?limit=50');
-      if (token !== state.routeToken) return;
-      state.messages = data.messages || [];
-      state.hasMore = !!data.hasMore;
-      renderMessages(token);
-    } catch (err) {
-      if (token !== state.routeToken) return;
-      if (list) list.innerHTML = '<div class="empty-chat glass"><h3>Couldn’t load the room.</h3><p>' + err.message + '</p></div>';
-    } finally {
-      state.loading = false;
-    }
-  }
-
-  async function loadOlder() {
-    if (!state.messages.length || state.loading) return;
-    var first = state.messages[0];
-    state.loading = true;
-    try {
-      var data = await api('/api/chat/messages?limit=50&before=' + first.id);
-      state.messages = (data.messages || []).concat(state.messages);
-      state.hasMore = !!data.hasMore;
-      renderMessages(state.routeToken);
-    } catch (err) {
-      toast(err.message);
-    } finally {
-      state.loading = false;
-    }
-  }
-
-  async function sendMessage(token) {
-    if (state.sending) return;
-    var input = $('composer-input');
-    var body = input ? input.value.trim() : '';
-    if (!body) { if (input) input.focus(); return; }
-    state.sending = true;
-    var send = $('composer-send');
-    if (send) send.disabled = true;
-    try {
-      var message = await api('/api/chat/messages', { method: 'POST', body: { body: body, country: myCountry } });
-      if (token !== state.routeToken) return;
-      input.value = '';
-      input.style.height = 'auto';
-      $('composer-count').textContent = '0 / 500';
-      state.messages.push(message);
-      var list = $('messages');
-      if (list) list.dataset.fresh = '1';
-      renderMessages(token);
-      ping(token);
-    } catch (err) {
-      toast(err.message);
-    } finally {
-      state.sending = false;
-      if (send) send.disabled = false;
-      if (input) input.focus();
-    }
-  }
-
-  async function ping(token) {
-    try {
-      var data = await api('/api/presence/ping', { method: 'POST', body: { country: myCountry } });
-      if (token !== state.routeToken) return;
-      if (data.you && data.you !== 'XX') {
-        myCountry = data.you;
-        var youFlag = $('you-flag');
-        var youText = document.querySelector('.you-text span');
-        if (youFlag) youFlag.textContent = flag(myCountry);
-        if (youText) youText.textContent = ' · ' + countryName(myCountry);
-      }
-      updatePresence(data);
-    } catch (err) { /* presence is best-effort */ }
-  }
-
-  function updatePresence(data) {
-    if (data) setPresence(data);
-    else api('/api/presence').then(setPresence).catch(function () {});
-  }
-
-  function setPresence(data) {
-    state.total = data.total || 0;
-    state.countries = (data.countries || []).map(function (entry) {
-      return { country: entry.country, count: entry.count };
-    });
-    for (var i = 0; i < state.countries.length; i++) {
-      if (state.countries[i].country === myCountry) {
-        state.countries[i].count = Math.max(0, state.countries[i].count - 1);
-        break;
-      }
-    }
-    state.countries = state.countries.filter(function (entry) { return entry.count > 0; });
-    var count = $('presence-count');
-    if (count) count.textContent = String(state.total);
-    var list = $('country-list');
-    if (!list) return;
-    list.innerHTML = '';
-    if (!state.countries.length) {
-      list.appendChild(h('p', { class: 'muted', text: 'You’re the first one here.' }));
-      return;
-    }
-    state.countries.slice(0, 8).forEach(function (entry) {
-      var name = countryName(entry.country);
-      list.appendChild(h('div', { class: 'country-row' },
-        h('span', { class: 'country-flag', text: flag(entry.country) }),
-        h('span', { class: 'country-name', text: name }),
-        h('span', { class: 'country-count', text: String(entry.count) })
-      ));
-    });
-    if (state.countries.length > 8) {
-      list.appendChild(h('p', { class: 'muted more', text: '+' + (state.countries.length - 8) + ' more places' }));
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Privacy + routing
-  // ---------------------------------------------------------------------------
-
-  function renderPrivacy(token) {
-    document.title = 'Privacy — talktalk';
-    $('main').innerHTML =
-      '<div class="container privacy-page">' +
-        '<span class="mono-label">the fine print</span>' +
-        '<h1 class="privacy-title">Privacy, <em>briefly.</em></h1>' +
-        '<div class="privacy-grid">' +
-          '<section class="glass privacy-card"><h2>What we store</h2><p>Messages you send, the coarse country code shown next to them, and a random session id kept in memory so we can count who is here. The session id expires after a minute of silence.</p></section>' +
-          '<section class="glass privacy-card"><h2>What we never store</h2><p>No name, no username, no password, no email, no IP address, no browser fingerprint, no analytics. We do not know who you are.</p></section>' +
-          '<section class="glass privacy-card"><h2>How country works</h2><p>Your network tells us your country at a coarse level. We keep only the two-letter code — never your address. If it is unavailable, your device can offer a rough hint from its language or time zone.</p></section>' +
-          '<section class="glass privacy-card"><h2>Your words</h2><p>Chat messages are public to everyone in the room. Don’t share anything you would not want a stranger to read.</p></section>' +
-        '</div>' +
-        '<a class="btn btn-ink privacy-back" href="/" data-link>Back to the room ' + iconHTML('arrow', 15) + '</a>' +
-      '</div>';
-  }
-
-  function render(pathname) {
-    var token = ++state.routeToken;
-    state.timers.forEach(function (id) { window.clearInterval(id); });
-    state.timers = [];
-    document.body.dataset.route = pathname === '/privacy' ? 'privacy' : 'chat';
-    if (pathname === '/privacy') {
-      renderPrivacy(token);
-      return;
-    }
-    renderChat(token);
-    state.timers.push(window.setInterval(function () {
-      if (document.visibilityState === 'visible') loadMessages(token, false);
-    }, 3000));
-    state.timers.push(window.setInterval(function () {
-      if (document.visibilityState === 'visible') updatePresence();
-    }, 10000));
-    state.timers.push(window.setInterval(function () {
-      if (document.visibilityState === 'visible') ping(token);
-    }, 20000));
-  }
-
-  function navigate(to, replace) {
-    var url = new URL(to, location.origin);
-    if (url.origin !== location.origin) { location.href = to; return; }
-    var next = url.pathname + url.search + url.hash;
-    var current = location.pathname + location.search + location.hash;
-    if (next !== current) {
-      if (replace) history.replaceState({}, '', next);
-      else history.pushState({}, '', next);
-    }
-    render(url.pathname);
-  }
-
-  async function boot() {
-    if (window.TTGlass) window.TTGlass.bindAll(document);
-    document.addEventListener('click', function (event) {
-      var link = event.target && event.target.closest ? event.target.closest('a[data-link]') : null;
-      if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      var href = link.getAttribute('href');
-      if (!href || href.charAt(0) === '#' || link.target === '_blank' || /^[a-z]+:/i.test(href)) return;
+    $('new-btn').addEventListener('click', findAnother);
+    $('privacy-link').addEventListener('click', function (event) {
       event.preventDefault();
-      navigate(href);
+      history.pushState({}, '', '/privacy');
+      state.legal = true;
+      renderLegal();
+      document.title = 'Privacy — talktalk';
     });
     window.addEventListener('popstate', function () {
-      render(location.pathname);
+      if (location.pathname !== '/privacy') location.reload();
     });
+    window.addEventListener('pagehide', leaveRoom);
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden && document.body.dataset.route === 'chat') {
-        ping(state.routeToken);
-        updatePresence();
-      }
+      if (!document.hidden && !state.legal) poll();
     });
-    render(location.pathname);
-  }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-  else boot();
+    poll();
+  });
 })();

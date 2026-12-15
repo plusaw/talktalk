@@ -1,119 +1,52 @@
 # talktalk
 
-**No account. No name. Just people.**
+**Anonymous 1-on-1 chat. Open the link and you're already looking for someone.**
 
-talktalk is a tiny anonymous chat room. Open the site and you are already talking — no landing page, no sign-up, no username, no password. Messages are labelled only with the coarse country of the person who sent them, and a live panel shows where everyone connected right now is from.
+Live: [talk.gigsourcehub.app](https://talk.gigsourcehub.app)
 
-Live at **[talk.gigsourcehub.app](https://talk.gigsourcehub.app)**.
-
-> The product specification lives in [`docs/SPEC.md`](docs/SPEC.md).
-
----
-
-## What it does
-
-| You get | You never give |
-| --- | --- |
-| A chat room on first load | A username or password |
-| Anonymous messages with country flags | An email address or name |
-| A live “who’s here” panel by country | Your IP address or a browser fingerprint |
-| Liquid glass UI with an instant Lite mode | Any account data at all |
-
-One Rust binary, one SQLite file, zero third-party requests from the app.
+No landing page. No sign-up, username, or password. No stored messages. Two visitors are paired at random, see each other's country, and chat in private. Leave or press **New stranger** and both of you move on.
 
 ## Screenshots
 
-| The room | Privacy |
+| Searching | Connected (desktop) |
 | --- | --- |
-| ![Chat room](docs/screenshots/home-desktop.png) | ![Privacy page](docs/screenshots/privacy-desktop.png) |
+| ![Searching for a stranger](docs/screenshots/room-searching.png) | ![Connected chat](docs/screenshots/room-desktop.png) |
 
-## Liquid glass, optional
-
-The interface is built on a warm-white editorial canvas with oversized black type and Apple-style liquid glass surfaces. Glass is a progressive enhancement: one switch in the header turns every heavy effect off and leaves a crisp, flat, equally complete product.
-
-- Toggle is remembered in `localStorage` as `tt:glass`.
-- `prefers-reduced-motion` and Save-Data turn glass off automatically.
-- With glass off: no `backdrop-filter`, no animations, no blurred layers.
-
-## Stack
-
-| Layer | Choice |
+| Connected (mobile) | Privacy |
 | --- | --- |
-| Language | Rust (stable), Axum + Tokio |
-| Database | SQLite (WAL) via `rusqlite` + `r2d2` |
-| Presence | In-memory TTL map, 60-second expiry, no persistence |
-| Frontend | Vanilla HTML/CSS/JS, embedded with `rust-embed` |
-| Transport | gzip/brotli, content-hashed assets, strict CSP |
-| Container | Multi-stage Docker, Debian slim, non-root UID 10001 |
+| ![Chat on mobile](docs/screenshots/room-mobile.png) | ![Privacy page](docs/screenshots/privacy-desktop.png) |
 
-No Node runtime, no build step, no CDN, no analytics.
+## What it does
+
+- **Random pairs** — the first two people waiting are matched; a third waits their turn.
+- **No storage** — messages exist only while the two browsers are connected, in memory.
+- **Country, not identity** — a flag and country name are shown; no names, IPs, or accounts.
+- **Clean and flat** — solid surfaces, no liquid glass, no decorative effects.
+- **One screen** — root loads the chat and starts matching on its own.
 
 ## Run locally
 
 ```bash
 cargo run
-# → http://127.0.0.1:3000  (you are in the chat already)
+# open http://localhost:3000 in two browsers
 ```
 
-Data lands in `./data/talktalk.db`. Three welcome messages are added to an empty database.
+Open two private windows to see the random matching in action. Cloudflare supplies `CF-IPCountry` in production; locally the browser's timezone provides a coarse hint.
 
-```bash
-cargo test                                  # unit + API integration tests
-cargo clippy --all-targets -- -D warnings
-cargo fmt --check
-```
-
-## Run with Docker
-
-```bash
-docker build -t talktalk .
-docker run --rm -p 3000:3000 -v talktalk-data:/data talktalk
-```
-
-The image is published to **`ghcr.io/plusaw/talktalk:latest`** on every push to `main`.
-
-## Configuration
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `PORT` | `3000` | Listen port |
-| `DATABASE_PATH` | `./data/talktalk.db` (`/data/talktalk.db` in Docker) | SQLite file; directory is created on boot |
-| `PUBLIC_URL` | `https://talk.gigsourcehub.app` | Canonical origin for links, OG tags, sitemap |
-| `SEED_DEMO` | `true` | Legacy setting; ignored by the chat build |
-| `TRUST_PROXY` | `true` | Honour `X-Forwarded-For` / `X-Forwarded-Proto` and Cloudflare country header |
-| `COOKIE_SECURE` | `auto` | `auto`, `always`, or `never` for the `tt_sid` cookie |
-| `RATE_LIMIT_DISABLED` | `false` | Disable rate limiting (local load tests only) |
-| `RUST_LOG` | `info,tower_http=warn` | Log filter |
+Environment: `PORT`, `PUBLIC_URL`, `COOKIE_SECURE`, `RATE_LIMIT_DISABLED`, `TRUST_PROXY`.
 
 ## API
 
-| Method | Path | Notes |
+| Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/health` | `{ok, db, version}` |
-| `GET` | `/api/chat/messages?limit=50&before=12` | Recent messages and a `hasMore` flag |
-| `POST` | `/api/chat/messages` | `{body, country?}` → 201 message; 12/min limit |
-| `GET` | `/api/presence` | Countries of currently connected people |
-| `POST` | `/api/presence/ping` | `{country?}` → refreshes presence, sets `tt_sid` cookie |
+| `GET` | `/api/room?after=<id>` | Enter/poll for a partner and new messages |
+| `POST` | `/api/room/message` | Relay `{ body, after, country }` to your partner |
+| `POST` | `/api/room/next` | Leave and match with someone new |
+| `POST` | `/api/room/leave` | Disconnect beacon |
+| `GET` | `/api/health` | Health check |
 
-There are no account endpoints. Every state-changing route is same-origin only.
+## Stack
 
-## Privacy
+Axum + Tokio (Rust), vanilla JS/CSS, assets embedded with `rust-embed`. No database. Container image built by GitHub Actions and served behind Cloudflare via Dokploy.
 
-- No name, username, password, email, IP address, or fingerprint is collected.
-- Presence is a short-lived in-memory map keyed by a random session id; it expires after 60 seconds.
-- The country code comes from Cloudflare’s header when available, otherwise from a coarse browser hint; only the two-letter code is kept.
-- Messages are public to everyone in the room. Don’t share anything you would not want a stranger to read.
-- No third-party scripts, fonts, pixels, or requests of any kind from the app.
-
-## Deployment
-
-Production runs on Dokploy as a Docker image app:
-
-- Image `ghcr.io/plusaw/talktalk:latest`, port `3000`
-- Volume `talktalk-data:/data`
-- Health check `GET /api/health`
-- Domain `talk.gigsourcehub.app` behind Cloudflare
-
-## License
-
-MIT
+See [docs/SPEC.md](docs/SPEC.md) for behavior, privacy, and deployment details.

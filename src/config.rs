@@ -1,4 +1,4 @@
-use std::{env, path::PathBuf};
+use std::env;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CookieSecure {
@@ -10,7 +10,6 @@ pub enum CookieSecure {
 #[derive(Clone, Debug)]
 pub struct Config {
     pub port: u16,
-    pub database_path: PathBuf,
     pub public_url: String,
     pub seed_demo: bool,
     pub trust_proxy: bool,
@@ -24,10 +23,6 @@ impl Config {
             .ok()
             .and_then(|value| value.parse().ok())
             .unwrap_or(3000);
-
-        let database_path = env::var("DATABASE_PATH")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("./data/talktalk.db"));
 
         let public_url = env::var("PUBLIC_URL")
             .ok()
@@ -47,7 +42,6 @@ impl Config {
 
         Self {
             port,
-            database_path,
             public_url,
             seed_demo: env_bool("SEED_DEMO", true),
             trust_proxy: env_bool("TRUST_PROXY", true),
@@ -56,10 +50,9 @@ impl Config {
         }
     }
 
-    pub fn for_tests(path: PathBuf) -> Self {
+    pub fn for_tests() -> Self {
         Self {
             port: 0,
-            database_path: path,
             public_url: "http://127.0.0.1:3000".to_string(),
             seed_demo: true,
             trust_proxy: true,
