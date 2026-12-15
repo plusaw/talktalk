@@ -510,7 +510,7 @@ Implementation rules: static assets served with `Cache-Control: public, max-age=
   - Owner claims page; second browser context asks; owner answers; answer visible publicly.
   - Glass toggle: on → off changes computed styles (`backdrop-filter: none`, `animation-name: none`), persists across reload; auto-fallback under `prefers-reduced-motion`.
   - Mobile 390×844 and desktop 1440×1000 screenshots; no horizontal scroll at 320px.
-  - No console errors; zero third-party requests.
+  - No console errors beyond the expected `401` from `GET /api/auth/me` when signed out; zero third-party requests.
 - **Performance smoke:** transfer sizes, container memory, image size.
 
 ---

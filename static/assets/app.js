@@ -1151,6 +1151,7 @@
     });
     if (!options.keepHash) history.replaceState({}, '', '/inbox' + (tab === 'pending' ? '' : '#' + tab));
     if (tab === 'settings') renderSettingsPanel();
+    else refreshInboxSilently();
     if (options.focus) { var btn = $('tab-' + tab); if (btn) btn.focus(); }
   }
 
@@ -1186,6 +1187,37 @@
       inbox.loading = false;
       inbox.error = err.message;
       renderInboxError(err.message);
+    }
+  }
+
+  var inboxRefreshing = false;
+
+  // Quietly pull new questions when the owner comes back to the tab. Skips
+  // while an answer composer is open so typing is never interrupted.
+  async function refreshInboxSilently() {
+    if (document.body.dataset.route !== 'inbox') return;
+    if (inboxRefreshing || inbox.loading) return;
+    if (document.querySelector('.composer')) return;
+    inboxRefreshing = true;
+    try {
+      var results = await Promise.all([api('/api/inbox?status=pending'), api('/api/inbox?status=published')]);
+      if (document.body.dataset.route !== 'inbox') return;
+      var nextPending = results[0].items || [];
+      var nextPublished = results[1].items || [];
+      var changed = nextPending.length !== inbox.pending.length || nextPublished.length !== inbox.published.length ||
+        nextPending.some(function (q, i) { return !inbox.pending[i] || inbox.pending[i].id !== q.id; });
+      if (!changed) return;
+      var grew = nextPending.length > inbox.pending.length;
+      inbox.pending = nextPending;
+      inbox.published = nextPublished;
+      syncCounts();
+      renderPending();
+      renderPublished();
+      toast(grew ? 'New question in your inbox.' : 'Inbox refreshed.');
+    } catch (err) {
+      // Stay quiet; the page keeps showing the last good state.
+    } finally {
+      inboxRefreshing = false;
     }
   }
 
@@ -1758,6 +1790,11 @@
       btn.textContent = show ? 'Hide' : 'Show';
       btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
     });
+
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) refreshInboxSilently();
+    });
+    window.addEventListener('focus', function () { refreshInboxSilently(); });
 
     window.addEventListener('popstate', function () {
       var path = location.pathname;
